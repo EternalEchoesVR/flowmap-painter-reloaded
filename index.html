@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flowmap Painter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#14161a;--panel:#1d2026;--line:#2e323a;--text:#dfe2e7;--mute:#8b919c;--acc:#5bb8c9;--accbg:#173038;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eceef1;--panel:#fff;--line:#d3d7de;--text:#1f2329;--mute:#626976;--acc:#0b7285;--accbg:#d9eef2;color-scheme:light}}
+:root[data-theme="dark"]{color-scheme:dark}
+:root[data-theme="light"]{--bg:#eceef1;--panel:#fff;--line:#d3d7de;--text:#1f2329;--mute:#626976;--acc:#0b7285;--accbg:#d9eef2;color-scheme:light}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:13px/1.4 Bahnschrift,"Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:15px;font-weight:600;margin:0 10px 0 0}
+header .sp{flex:1}
+.hs{display:flex;align-items:center;gap:6px;color:var(--mute);margin-left:8px}.hs input{width:150px;accent-color:var(--acc)}.hs output{min-width:34px;text-align:right}
+button,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
+button:disabled{opacity:.4;cursor:default}
+main{flex:1;display:flex;min-height:0}
+aside{width:270px;flex:none;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:10px 12px}
+aside h2{font-size:12px;font-weight:600;color:var(--mute);margin:14px 0 6px}
+aside h2:first-child{margin-top:0}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.row{display:grid;grid-template-columns:1fr 44px;align-items:center;gap:2px 8px;margin:5px 0}
+.row input[type=range]{grid-column:1/3;width:100%;accent-color:var(--acc);margin:0}
+.row output{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
+label.chk{display:flex;gap:6px;align-items:center;margin:5px 0}
+#wrap{flex:1;position:relative;min-width:0;background:#101114}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:none}
+#msg{position:absolute;left:10px;bottom:10px;background:var(--panel);border:1px solid var(--line);padding:4px 10px;border-radius:4px;display:none}
+#hint{color:var(--mute);margin-top:12px;font-size:12px}
+#gl{pointer-events:none}
+@media (max-width:760px){main{flex-direction:column-reverse}aside{width:auto;height:42%;border-right:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+<h1>Flowmap Painter</h1>
+<button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">&#8630;</button>
+<button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">&#8631;</button>
+<button id="fit">Fit view</button>
+<label class="hs" for="pstr">Flow effect <input type="range" id="pstr" min="0" max="0.5" step="0.005" value="0.1"><output id="o_pstr">0.1</output></label>
+<span class="sp"></span>
+<button id="ltex">Load texture&hellip;</button>
+<button id="lflow">Load flowmap&hellip;</button>
+<button id="exp">Export PNG&hellip;</button>
+<input id="ftex" type="file" accept="image/*" hidden>
+<input id="fflow" type="file" accept="image/*" hidden>
+</header>
+<main>
+<aside id="side">
+<h2>Brush</h2>
+<div class="tools" id="tools"></div>
+<div class="tools" style="grid-template-columns:1fr 1fr;margin-top:4px"><button id="fe">Flood erase</button><button id="fs">Flood smooth</button></div>
+<label class="chk"><input type="checkbox" id="inv"> Invert (expand, vortex direction)</label>
+<div id="bs"></div>
+<h2>Map</h2>
+<div class="row"><span>Painting resolution</span><span></span>
+<select id="res" style="grid-column:1/3"><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></div>
+<div class="row"><span>Export resolution</span><span></span><select id="eres" style="grid-column:1/3"><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></div>
+<label class="chk"><input type="checkbox" id="flip"> Flip green on export</label>
+<h2>View</h2>
+<label class="chk"><input type="checkbox" id="prev" checked> Live preview</label>
+<div id="vs"></div>
+<label class="chk"><input type="checkbox" id="arrows" checked> Show flow lines</label>
+<h2>Generate from image</h2>
+<select id="gmode" style="width:100%"><option value="stroke">Follow strokes and patterns</option><option value="down">Downhill (bright to dark)</option><option value="up">Uphill (dark to bright)</option></select>
+<div id="gs"></div>
+<label class="chk"><input type="checkbox" id="gcont"> Keep flow continuous</label>
+<button id="gen" style="width:100%">Generate from texture</button>
+<h2>Canvas</h2>
+<button id="clear">Clear flow map</button>
+<p id="hint">Wheel zooms. Middle or right mouse drag, or hold Space and drag, pans. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo. [ ] or Ctrl+wheel change size; hold A and drag sideways for size, S for strength. E erases, R returns to the last brush, L toggles flow lines. Drop an image on the canvas to use it as the texture.</p>
+</aside>
+<div id="wrap"><canvas id="gl"></canvas><canvas id="cv"></canvas><div id="msg"></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+let N=1024,F,img,fc=document.createElement('canvas'),fctx,tex=null,mode='paint',prev='paint',ar=1,DW=1024,DH=1024,KX=1,KY=1,baseName='',fullUp=1,gx0=1e9,gy0=1e9,gx1=-1,gy1=-1;
+const T=64;let cur=null,undoS=[],redoS=[];
+const V={x:0,y:0,s:1};
+const mk=(box,list)=>list.forEach(([id,l,a,b,d,st])=>{const r=document.createElement('div');r.className='row';
+ r.innerHTML=`<label for="${id}">${l}</label><output id="o_${id}">${d}</output><input type="range" id="${id}" min="${a}" max="${b}" step="${st}" value="${d}">`;
+ $(box).appendChild(r);const i=r.querySelector('input'),o=r.querySelector('output');i.oninput=()=>{o.textContent=i.value;dirty()}});
+mk('bs',[['size','Size',1,150,24,1],['str','Strength (builds flow length)',0.01,1,0.3,0.01],['hard','Falloff hardness',0,0.99,0.3,0.01]]);
+mk('gs',[['gdir','Direction hint (degrees)',0,360,0,1],['gsc','Pattern scale',1,40,8,1],['gamt','Mix with current map',0,1,1,0.01]]);
+mk('vs',[['tile','Texture tiling',1,8,1,1],['texop','Texture opacity',0,1,1,0.01],['flowop','Flow overlay opacity',0,1,0,0.01],['pspd','Preview speed',0.02,1,0.25,0.01],['dens','Flow line density',0.03,1,1,0.01],['line','Flow line size',0.2,3,1,0.05]]);
+const val=id=>+$(id).value;
+const fv={};const bump=(id,d)=>{const i=$(id),st=+i.step;let v=fv[id];if(v==null||Math.abs(v-+i.value)>st)v=+i.value;v=Math.min(+i.max,Math.max(+i.min,v+d));fv[id]=v;i.value=v;$('o_'+id).textContent=i.value;dirty()};
+function setMode(m){if(m=='erase'&&mode!='erase')prev=mode;mode=m;[...$('tools').children].forEach(c=>c.classList.toggle('on',c.dataset.m==m))}
+function layout(){DW=ar>=1?N:N*ar;DH=ar>=1?N/ar:N;KX=DW/N;KY=DH/N}
+[['paint','Paint'],['erase','Erase'],['smooth','Smooth'],['pinch','Pinch'],['vortex','Vortex']].forEach(([m,l])=>{
+ const b=document.createElement('button');b.textContent=l;b.dataset.m=m;b.onclick=()=>setMode(m);
+ if(m=='paint')b.className='on';$('tools').appendChild(b)});
+
+let dq=false;function dirty(){if(!dq){dq=true;requestAnimationFrame(()=>{dq=false;draw()})}}
+function alloc(n,keep){const old=F,on=N;N=n;F=new Float32Array(n*n*2);fc.width=fc.height=n;fctx=fc.getContext('2d');img=fctx.createImageData(n,n);
+ if(keep&&old){for(let y=0;y<n;y++){const sy=((y*on/n)|0)*on;for(let x=0;x<n;x++){const s=(sy+((x*on/n)|0))*2,d=(y*n+x)*2;F[d]=old[s];F[d+1]=old[s+1]}}}
+ undoS=[];redoS=[];cur=null;fullUp=1;layout();refresh(0,0,n,n);upd()}
+function refresh(x0,y0,x1,y1){x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(N,x1);y1=Math.min(N,y1);if(x1<=x0||y1<=y0)return;
+ const D=img.data;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*N+x,o=i*4,f=i*2;D[o]=(F[f]*.5+.5)*255;D[o+1]=(F[f+1]*.5+.5)*255;D[o+2]=0;D[o+3]=255}
+ fctx.putImageData(img,0,0,x0,y0,x1-x0,y1-y0);gx0=Math.min(gx0,x0);gy0=Math.min(gy0,y0);gx1=Math.max(gx1,x1);gy1=Math.max(gy1,y1);dirty()}
+function grab(tx,ty){const a=new Float32Array(T*T*2);for(let y=0;y<T;y++){const s=((ty*T+y)*N+tx*T)*2;a.set(F.subarray(s,s+T*2),y*T*2)}return a}
+function put(tx,ty,a){for(let y=0;y<T;y++)F.set(a.subarray(y*T*2,(y+1)*T*2),((ty*T+y)*N+tx*T)*2)}
+function touch(x0,y0,x1,y1){for(let ty=(y0/T)|0;ty<=(y1/T)|0;ty++)for(let tx=(x0/T)|0;tx<=(x1/T)|0;tx++){const k=ty*1000+tx;if(!cur.has(k))cur.set(k,grab(tx,ty))}}
+function swap(e){const o=new Map();let a=1e9,b=1e9,c=-1,d=-1;for(const [k,v] of e){const tx=k%1000,ty=(k/1000)|0;o.set(k,grab(tx,ty));put(tx,ty,v);a=Math.min(a,tx);b=Math.min(b,ty);c=Math.max(c,tx);d=Math.max(d,ty)}
+ refresh(a*T,b*T,(c+1)*T,(d+1)*T);return o}
+function doUndo(){const e=undoS.pop();if(e){redoS.push(swap(e));upd()}}
+function doRedo(){const e=redoS.pop();if(e){undoS.push(swap(e));upd()}}
+function upd(){$('undo').disabled=!undoS.length;$('redo').disabled=!redoS.length}
+$('undo').onclick=doUndo;$('redo').onclick=doRedo;
+
+function stamp(cx,cy,dx,dy,p){
+ const R=val('size')*N/512,st=val('str')*p,hd=val('hard'),ef=1,inv=$('inv').checked?-1:1;
+ const x0=Math.max(0,Math.floor((cx-R)/KX)),y0=Math.max(0,Math.floor((cy-R)/KY)),x1=Math.min(N,Math.ceil((cx+R)/KX)+1),y1=Math.min(N,Math.ceil((cy+R)/KY)+1);
+ if(x1<=x0||y1<=y0)return;touch(x0,y0,x1-1,y1-1);
+ let tmp,w0=x1-x0;
+ if(mode=='smooth'){const kx=Math.max(1,(R*.2/KX)|0),ky=Math.max(1,(R*.2/KY)|0);tmp=new Float32Array(w0*(y1-y0)*2);const cl=v=>v<0?0:v>=N?N-1:v;
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){let sx=0,sy=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const q=(cl(y+j*ky)*N+cl(x+i*kx))*2;sx+=F[q];sy+=F[q+1]}const t=((y-y0)*w0+x-x0)*2;tmp[t]=sx/9;tmp[t+1]=sy/9}}
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+  const ox=(x+.5)*KX-cx,oy=(y+.5)*KY-cy,L=Math.hypot(ox,oy),d=L/R;if(d>=1)continue;
+  const t=d<hd?1:(1-d)/(1-hd),w=st*t*t*(3-2*t),i=(y*N+x)*2;let tx=0,ty=0;
+  if(mode=='paint'){tx=dx*ef;ty=dy*ef}
+  else if(mode=='smooth'){const q=((y-y0)*w0+x-x0)*2;tx=tmp[q];ty=tmp[q+1]}
+  else if(mode=='pinch'&&L>1e-3){tx=-ox/L*inv*ef;ty=-oy/L*inv*ef}
+  else if(mode=='vortex'&&L>1e-3){tx=-oy/L*inv*ef;ty=ox/L*inv*ef}
+  if(mode=='paint'||mode=='pinch'||mode=='vortex'){let a=F[i]+tx*w,b=F[i+1]+ty*w;const m=Math.hypot(a,b);if(m>1){a/=m;b/=m}F[i]=a;F[i+1]=b}else{F[i]+=(tx-F[i])*w;F[i+1]+=(ty-F[i+1])*w}}
+ refresh(x0,y0,x1,y1)}
+
+let down=false,pan=null,lx=0,ly=0,acc=0,sdx=0,sdy=0,hasDir=false,mx=-99,my=-99,space=false,kA=false,kS=false;
+const toImg=(px,py)=>[(px-V.x)/V.s,(py-V.y)/V.s];
+const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+const prs=e=>e.pointerType=='pen'&&e.pressure>0?e.pressure:1;
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const [px,py]=pos(e);
+ if(e.button==1||e.button==2||space){pan=[px,py,V.x,V.y];return}
+ if(e.button!=0)return;down=true;cur=new Map();[lx,ly]=toImg(px,py);acc=0;hasDir=false;sdx=sdy=0;
+ if(mode!='paint')stamp(lx,ly,0,0,prs(e))};
+cv.onpointermove=e=>{const [px,py]=pos(e);if(mx>-50){if(kA)bump('size',(px-mx)*.4);if(kS)bump('str',(px-mx)*.003)}mx=px;my=py;
+ if(pan){V.x=pan[2]+px-pan[0];V.y=pan[3]+py-pan[1]}
+ else if(down){const [x,y]=toImg(px,py),dx=x-lx,dy=y-ly,L=Math.hypot(dx,dy);
+  if(L>1e-6){const ux=dx/L,uy=dy/L;if(!hasDir){sdx=ux;sdy=uy;hasDir=true}else{sdx+=(ux-sdx)*.35;sdy+=(uy-sdy)*.35}
+   const m=Math.hypot(sdx,sdy)||1,sp=Math.max(1,val('size')*N/512*.2),p=prs(e);let q=sp-acc;
+   while(q<=L){stamp(lx+ux*q,ly+uy*q,sdx/m,sdy/m,p);q+=sp}acc=L-(q-sp);lx=x;ly=y}}
+ dirty()};
+const end=()=>{pan=null;if(down){down=false;if(cur&&cur.size){undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];upd()}cur=null}};
+cv.onpointerup=end;cv.onpointercancel=end;cv.onpointerleave=()=>{mx=-99;dirty()};cv.oncontextmenu=e=>e.preventDefault();
+cv.onwheel=e=>{e.preventDefault();if(e.ctrlKey){bump('size',(e.deltaY<0?1:-1)*Math.max(1,val('size')*.08));return}const [px,py]=pos(e),[ix,iy]=toImg(px,py),s=Math.min(64,Math.max(.05,V.s*Math.exp(-e.deltaY*.0015)));V.s=s;V.x=px-ix*s;V.y=py-iy*s;dirty()};
+addEventListener('keydown',e=>{if(e.code=='Space'&&e.target.tagName!='BUTTON'&&e.target.tagName!='SELECT'){space=true;e.preventDefault()}
+ if(e.target.tagName!='SELECT'&&!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k=='a')kA=true;else if(k=='s')kS=true;else if(k=='e'&&mode!='erase')setMode('erase');else if(k=='r'&&mode=='erase')setMode(prev);else if(k=='[')bump('size',-Math.max(1,val('size')*.1));else if(k==']')bump('size',Math.max(1,val('size')*.1));else if(k=='l'){$('arrows').checked=!$('arrows').checked;dirty()}}
+ if(e.ctrlKey&&e.key.toLowerCase()=='z'){e.preventDefault();e.shiftKey?doRedo():doUndo()}
+ if(e.ctrlKey&&e.key.toLowerCase()=='y'){e.preventDefault();doRedo()}});
+addEventListener('keyup',e=>{if(e.code=='Space')space=false;const k=e.key.toLowerCase();if(k=='a')kA=false;if(k=='s')kS=false});
+addEventListener('blur',()=>{kA=kS=space=false});
+
+function fit(){const w=cv.clientWidth,h=cv.clientHeight;V.s=Math.min(w/DW,h/DH)*.94;V.x=(w-DW*V.s)/2;V.y=(h-DH*V.s)/2;dirty()}
+$('fit').onclick=fit;
+function size(){const d=devicePixelRatio||1;cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;const g=$('gl');g.width=cv.width;g.height=cv.height;dirty()}
+new ResizeObserver(size).observe($('wrap'));
+
+function draw(){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
+ const pv=$('prev').checked&&gl;ctx.save();ctx.translate(V.x,V.y);ctx.scale(V.s,V.s);if(!pv){ctx.fillStyle='#000';ctx.fillRect(0,0,DW,DH)}
+ if(tex&&!pv){const t=val('tile'),zx=DW/t,zy=DH/t;ctx.globalAlpha=val('texop');ctx.imageSmoothingEnabled=true;for(let j=0;j<t;j++)for(let i=0;i<t;i++)ctx.drawImage(tex,i*zx,j*zy,zx,zy)}
+ ctx.globalAlpha=val('flowop');ctx.imageSmoothingEnabled=V.s<1;ctx.drawImage(fc,0,0,DW,DH);ctx.restore();renderGL(pv);
+ ctx.strokeStyle='#555a63';ctx.lineWidth=1;ctx.strokeRect(V.x-.5,V.y-.5,DW*V.s+1,DH*V.s+1);
+ if($('arrows').checked){const base=Math.max(1,Math.round(1/val('dens'))),step=Math.max(base,Math.ceil(7/(V.s*Math.min(KX,KY)))),cs=step*V.s*Math.min(KX,KY),ls=val('line');
+  const ax0=Math.max(0,Math.floor(-V.x/V.s/KX/step)*step),ay0=Math.max(0,Math.floor(-V.y/V.s/KY/step)*step);
+  ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=Math.max(.7,ls);ctx.lineCap='round';ctx.beginPath();
+  for(let y=ay0;y<N&&V.y+y*KY*V.s<h;y+=step)for(let x=ax0;x<N&&V.x+x*KX*V.s<w;x+=step){
+   const sx=Math.min(N-1,x+(step>>1)),sy=Math.min(N-1,y+(step>>1)),i=(sy*N+sx)*2,vx=F[i],vy=F[i+1],m=Math.hypot(vx,vy);if(m<.02)continue;
+   const cx=V.x+(x+step/2)*KX*V.s,cy=V.y+(y+step/2)*KY*V.s,L=cs*.9*ls*m,ux=vx/m,uy=vy/m,ex=cx+ux*L/2,ey=cy+uy*L/2,hs=Math.min(L*.35,6*ls);
+   ctx.moveTo(cx-ux*L/2,cy-uy*L/2);ctx.lineTo(ex,ey);
+   ctx.moveTo(ex-ux*hs+uy*hs*.6,ey-uy*hs-ux*hs*.6);ctx.lineTo(ex,ey);ctx.lineTo(ex-ux*hs-uy*hs*.6,ey-uy*hs+ux*hs*.6)}
+  ctx.stroke()}
+ if(mx>-50){const R=val('size')*N/512*V.s;ctx.lineWidth=1.5;ctx.strokeStyle='#5bb8c9';ctx.beginPath();ctx.arc(mx,my,R,0,7);ctx.stroke();
+  ctx.setLineDash([3,3]);ctx.strokeStyle='rgba(255,255,255,.6)';ctx.beginPath();ctx.arc(mx,my,R*val('hard'),0,7);ctx.stroke();ctx.setLineDash([])}}
+
+const clp=(v,m)=>v<0?0:v>=m?m-1:v;
+function boxb(a,w,h,r){const t=new Float32Array(a.length),n=2*r+1;
+ for(let y=0;y<h;y++){let s=0;const o=y*w;for(let x=-r;x<=r;x++)s+=a[o+clp(x,w)];for(let x=0;x<w;x++){t[o+x]=s/n;s+=a[o+clp(x+r+1,w)]-a[o+clp(x-r,w)]}}
+ for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=t[clp(y,h)*w+x];for(let y=0;y<h;y++){a[y*w+x]=s/n;s+=t[clp(y+r+1,h)*w+x]-t[clp(y-r,h)*w+x]}}}
+const blur3=(a,w,h,r)=>{for(let i=0;i<3;i++)boxb(a,w,h,r)};
+function generate(){
+ if(!tex){say('Load a texture first, then generate.');return}
+ const md=$('gmode').value,Mx=Math.max(8,Math.round(ar>=1?1024:1024*ar)),My=Math.max(8,Math.round(ar>=1?1024/ar:1024)),n=Mx*My,r=Math.max(1,Math.round(val('gsc')*Mx/1024));
+ const c=document.createElement('canvas');c.width=Mx;c.height=My;const cx=c.getContext('2d');cx.drawImage(tex,0,0,Mx,My);const D=cx.getImageData(0,0,Mx,My).data;
+ const L=new Float32Array(n),gx=new Float32Array(n),gy=new Float32Array(n),vx=new Float32Array(n),vy=new Float32Array(n),mg=new Float32Array(n);
+ for(let i=0;i<n;i++)L[i]=(.299*D[i*4]+.587*D[i*4+1]+.114*D[i*4+2])/255;
+ blur3(L,Mx,My,1);const l=(a,b)=>L[clp(b,My)*Mx+clp(a,Mx)];
+ for(let y=0;y<My;y++)for(let x=0;x<Mx;x++){const i=y*Mx+x;gx[i]=(l(x+1,y)-l(x-1,y))*.5;gy[i]=(l(x,y+1)-l(x,y-1))*.5}
+ if(md=='stroke'){const xx=new Float32Array(n),yy=new Float32Array(n),xy=new Float32Array(n);let tm=0;
+  for(let i=0;i<n;i++){xx[i]=gx[i]*gx[i];yy[i]=gy[i]*gy[i];xy[i]=gx[i]*gy[i]}
+  blur3(xx,Mx,My,r);blur3(yy,Mx,My,r);blur3(xy,Mx,My,r);
+  for(let i=0;i<n;i++)tm+=xx[i]+yy[i];tm/=n;
+  for(let i=0;i<n;i++){const a=xx[i]-yy[i],b=2*xy[i],tr=xx[i]+yy[i],th=.5*Math.atan2(b,a);vx[i]=-Math.sin(th);vy[i]=Math.cos(th);mg[i]=tr>1e-12?Math.min(1,2*Math.hypot(a,b)/tr)*Math.min(1,tr/(tm+1e-12)):0}
+  const h=val('gdir')*Math.PI/180,hx=Math.cos(h),hy=Math.sin(h),cont=$('gcont').checked;let rx,ry;
+  const add=(x,y)=>{if(x>=0&&x<Mx&&y>=0){const j=y*Mx+x;rx+=vx[j]*mg[j];ry+=vy[j]*mg[j]}};
+  for(let y=0;y<My;y++)for(let x=0;x<Mx;x++){const i=y*Mx+x;rx=hx;ry=hy;
+   if(cont){rx=ry=0;add(x-1,y);add(x,y-1);add(x-1,y-1);add(x+1,y-1);if(Math.hypot(rx,ry)<1e-6){rx=hx;ry=hy}}
+   if(vx[i]*rx+vy[i]*ry<0){vx[i]=-vx[i];vy[i]=-vy[i]}}}
+ else{blur3(gx,Mx,My,r);blur3(gy,Mx,My,r);let s=0;for(let i=0;i<n;i++)s+=Math.hypot(gx[i],gy[i]);s=s/n*3+1e-9;const sg=md=='down'?-1:1;
+  for(let i=0;i<n;i++){const m=Math.hypot(gx[i],gy[i]);if(m>1e-9){vx[i]=gx[i]/m*sg;vy[i]=gy[i]/m*sg}mg[i]=Math.min(1,m/s)}}
+ const ef=1,amt=val('gamt');for(let i=0;i<n;i++){vx[i]*=mg[i]*ef;vy[i]*=mg[i]*ef}
+ cur=new Map();touch(0,0,N-1,N-1);
+ for(let y=0;y<N;y++){const fy=Math.min(My-1,Math.max(0,(y+.5)*My/N-.5)),y0=fy|0,y1=Math.min(My-1,y0+1),ty=fy-y0;
+  for(let x=0;x<N;x++){const fx=Math.min(Mx-1,Math.max(0,(x+.5)*Mx/N-.5)),x0=fx|0,x1=Math.min(Mx-1,x0+1),tx=fx-x0,a=y0*Mx+x0,b=y0*Mx+x1,c2=y1*Mx+x0,d=y1*Mx+x1,i=(y*N+x)*2;
+   const gX=(vx[a]*(1-tx)+vx[b]*tx)*(1-ty)+(vx[c2]*(1-tx)+vx[d]*tx)*ty,gY=(vy[a]*(1-tx)+vy[b]*tx)*(1-ty)+(vy[c2]*(1-tx)+vy[d]*tx)*ty;
+   F[i]+=(gX-F[i])*amt;F[i+1]+=(gY-F[i+1])*amt}}
+ refresh(0,0,N,N);undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];cur=null;upd();say('Generated from texture. Refine with the brushes.')}
+$('gen').onclick=()=>{say('Generating…');setTimeout(generate,30)};
+$('pstr').oninput=()=>{$('o_pstr').textContent=$('pstr').value};
+function flood(kind){const st=val('str');cur=new Map();touch(0,0,N-1,N-1);
+ if(kind=='erase'){for(let i=0;i<F.length;i++)F[i]*=1-st}
+ else{const R=val('size')*N/512,kx=Math.max(1,(R*.2/KX)|0),ky=Math.max(1,(R*.2/KY)|0),S=F.slice();
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){let sx=0,sy=0;for(let j=-1;j<=1;j++){const yy=clp(y+j*ky,N);for(let i=-1;i<=1;i++){const q=(yy*N+clp(x+i*kx,N))*2;sx+=S[q];sy+=S[q+1]}}const t=(y*N+x)*2;F[t]+=(sx/9-F[t])*st;F[t+1]+=(sy/9-F[t+1])*st}}
+ refresh(0,0,N,N);undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];cur=null;upd()}
+$('fe').onclick=()=>flood('erase');$('fs').onclick=()=>flood('smooth');
+function loadImg(file,cb){const im=new Image();im.onload=()=>{cb(im);URL.revokeObjectURL(im.src)};im.onerror=()=>say('Could not read that image.');im.src=URL.createObjectURL(file)}
+$('ltex').onclick=()=>$('ftex').click();$('lflow').onclick=()=>$('fflow').click();
+const setTex=f=>f&&loadImg(f,im=>{tex=im;ar=im.width/im.height;baseName=f.name.replace(/\.[^.]+$/,'');layout();upTex();fit();say('Texture loaded: '+im.width+'\u00d7'+im.height)});
+$('ftex').onchange=e=>{setTex(e.target.files[0]);e.target.value=''};
+$('fflow').onchange=e=>{const f=e.target.files[0];e.target.value='';f&&loadImg(f,im=>{if(!baseName)baseName=f.name.replace(/\.[^.]+$/,'').replace(/_FM$/i,'');
+ const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const x=c.getContext('2d');x.drawImage(im,0,0);const D=x.getImageData(0,0,im.width,im.height).data;
+ const opts=[512,1024,2048,4096],n=opts.reduce((a,b)=>Math.abs(b-im.width)<Math.abs(a-im.width)?b:a);$('res').value=n;alloc(n,false);
+ const sg=$('flip').checked?-1:1,W=im.width,H=im.height;
+ for(let y=0;y<n;y++){const sy=Math.min(H-1,(y*H/n)|0);for(let xx=0;xx<n;xx++){const s=(sy*W+Math.min(W-1,(xx*W/n)|0))*4,d=(y*n+xx)*2;
+  let a=D[s]/255*2-1,b=(D[s+1]/255*2-1)*sg;if(Math.hypot(a,b)<.01)a=b=0;F[d]=a;F[d+1]=b}}
+ refresh(0,0,n,n);fit();say('Flowmap loaded at '+n+'\u00d7'+n+(W!=n?' (resampled)':''))})};
+cv.ondragover=e=>e.preventDefault();cv.ondrop=e=>{e.preventDefault();setTex(e.dataTransfer.files[0])};
+$('res').onchange=()=>{alloc(+$('res').value,true);fit()};
+
+async function saveBlob(b,fn){if(window.showSaveFilePicker){try{const h=await showSaveFilePicker({suggestedName:fn,types:[{description:'PNG image',accept:{'image/png':['.png']}}]});const w=await h.createWritable();await w.write(b);await w.close();return 1}catch(er){if(er&&er.name=='AbortError')return 0}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);return 1}
+$('exp').onclick=()=>{const E=+$('eres').value,c=document.createElement('canvas');c.width=c.height=E;const x=c.getContext('2d'),o=x.createImageData(E,E),sg=$('flip').checked?-1:1,fn=(baseName||'flowmap')+'_FM.png';
+ for(let y=0;y<E;y++){const fy=Math.min(N-1,Math.max(0,(y+.5)*N/E-.5)),y0=fy|0,y1=Math.min(N-1,y0+1),ty=fy-y0;for(let xx=0;xx<E;xx++){const fx=Math.min(N-1,Math.max(0,(xx+.5)*N/E-.5)),x0=fx|0,x1=Math.min(N-1,x0+1),tx=fx-x0,a=(y0*N+x0)*2,b=(y0*N+x1)*2,c2=(y1*N+x0)*2,d=(y1*N+x1)*2,o4=(y*E+xx)*4;
+  for(let k=0;k<2;k++){const v=(F[a+k]*(1-tx)+F[b+k]*tx)*(1-ty)+(F[c2+k]*(1-tx)+F[d+k]*tx)*ty;o.data[o4+k]=(v*(k?sg:1)*.5+.5)*255}o.data[o4+2]=0;o.data[o4+3]=255}}
+ x.putImageData(o,0,0);c.toBlob(async b=>{const ok=await saveBlob(b,fn);say(ok?'Exported '+fn:'Export cancelled.')},'image/png')};
+let ca=0;$('clear').onclick=()=>{if(!ca){ca=1;$('clear').textContent='Click again to clear';setTimeout(()=>{ca=0;$('clear').textContent='Clear flow map'},2500);return}
+ ca=0;$('clear').textContent='Clear flow map';alloc(N,false);say('Cleared')};
+let mt;function say(t){const m=$('msg');m.textContent=t;m.style.display='block';clearTimeout(mt);mt=setTimeout(()=>m.style.display='none',3500)}
+const defTex=document.createElement('canvas');defTex.width=defTex.height=512;
+{const c=defTex.getContext('2d');for(let j=0;j<16;j++)for(let i=0;i<16;i++){c.fillStyle=(i+j)%2?'#3b6b8a':'#9fc3d6';c.fillRect(i*32,j*32,32,32)}c.fillStyle='#e8d48b';for(let k=0;k<40;k++){c.beginPath();c.arc((k*97)%512,(k*211)%512,10+(k%5)*3,0,7);c.fill()}}
+const gc=$('gl');let gl=null,gp,gT,gF;const gU={};
+try{gl=gc.getContext('webgl2')}catch(er){}
+if(gl){const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o};gp=gl.createProgram();
+ gl.attachShader(gp,sh(gl.VERTEX_SHADER,`#version 300 es
+uniform vec4 uR;uniform vec2 uS;out vec2 vU;
+void main(){vec2 p=vec2(float(gl_VertexID&1),float((gl_VertexID>>1)&1));vU=p;vec2 q=uR.xy+p*uR.zw;gl_Position=vec4(q.x/uS.x*2.-1.,1.-q.y/uS.y*2.,0.,1.);}`));
+ gl.attachShader(gp,sh(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;in vec2 vU;out vec4 o;uniform sampler2D uT,uF;uniform float uP,uK,uTile,uO;uniform vec2 uA;
+void main(){vec2 f=(texture(uF,vU).rg*255.-127.5)/127.5;vec2 u=vU*uTile,d=f*uK*uTile/uA;float a=fract(uP),b=fract(uP+.5);
+vec3 c0=texture(uT,u-d*a).rgb,c1=texture(uT,u-d*b).rgb;o=vec4(mix(c0,c1,abs(2.*a-1.))*uO,1.);}`));
+ gl.linkProgram(gp);['uR','uS','uT','uF','uP','uK','uTile','uO','uA'].forEach(n=>gU[n]=gl.getUniformLocation(gp,n));
+ const mkT=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);return t};
+ gl.activeTexture(gl.TEXTURE0);gT=mkT();gl.activeTexture(gl.TEXTURE1);gF=mkT();gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);upTex()}
+function upTex(){if(!gl)return;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,gT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,tex||defTex)}
+function renderGL(pv){if(!gl)return;gl.viewport(0,0,gc.width,gc.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);if(!pv)return;
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,gF);
+ if(fullUp){['UNPACK_ROW_LENGTH','UNPACK_SKIP_PIXELS','UNPACK_SKIP_ROWS'].forEach(p=>gl.pixelStorei(gl[p],0));gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,img.data);fullUp=0;gx0=gy0=1e9;gx1=gy1=-1}
+ else if(gx1>0){gl.pixelStorei(gl.UNPACK_ROW_LENGTH,N);gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,gx0);gl.pixelStorei(gl.UNPACK_SKIP_ROWS,gy0);gl.texSubImage2D(gl.TEXTURE_2D,0,gx0,gy0,gx1-gx0,gy1-gy0,gl.RGBA,gl.UNSIGNED_BYTE,img.data);['UNPACK_ROW_LENGTH','UNPACK_SKIP_PIXELS','UNPACK_SKIP_ROWS'].forEach(p=>gl.pixelStorei(gl[p],0));gx0=gy0=1e9;gx1=gy1=-1}
+ gl.useProgram(gp);gl.uniform1i(gU.uT,0);gl.uniform1i(gU.uF,1);gl.uniform4f(gU.uR,V.x,V.y,DW*V.s,DH*V.s);gl.uniform2f(gU.uS,cv.clientWidth,cv.clientHeight);
+ gl.uniform1f(gU.uP,performance.now()/1000*val('pspd'));gl.uniform1f(gU.uK,val('pstr'));gl.uniform1f(gU.uTile,val('tile'));gl.uniform1f(gU.uO,val('texop'));gl.uniform2f(gU.uA,KX,KY);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+if(!gl)$('prev').checked=false;
+alloc(1024,false);size();fit();
+(function loop(){if($('prev').checked&&gl)draw();requestAnimationFrame(loop)})();
+</script>
+</body>
+</html>
