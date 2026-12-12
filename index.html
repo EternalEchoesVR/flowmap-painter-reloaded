@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Flowmap Painter</title>
+<title>FlowMap Painter Reloaded 1.2</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#14161a;--panel:#1d2026;--line:#2e323a;--text:#dfe2e7;--mute:#8b919c;--acc:#5bb8c9;--accbg:#173038;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
@@ -23,8 +23,12 @@ button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
 button:disabled{opacity:.4;cursor:default}
 main{flex:1;display:flex;min-height:0}
 aside{width:270px;flex:none;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:10px 12px}
-aside h2{font-size:12px;font-weight:600;color:var(--mute);margin:14px 0 6px}
-aside h2:first-child{margin-top:0}
+details{border-top:1px solid var(--line);padding:2px 0 8px}details:first-child{border-top:0}
+summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--mute);list-style:none;padding:8px 0 4px;user-select:none}summary::-webkit-details-marker{display:none}
+summary::before{content:'\25B8';display:inline-block;width:14px}details[open]>summary::before{content:'\25BE'}
+.gap{margin-top:16px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:12px;align-items:baseline}.keys kbd{font:inherit;background:var(--bg);border:1px solid var(--line);border-radius:3px;padding:1px 5px}.keys span{color:var(--mute)}
+input[type=number]{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px;width:100%;box-sizing:border-box}
 .tools{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .row{display:grid;grid-template-columns:1fr 44px;align-items:center;gap:2px 8px;margin:5px 0}
 .row input[type=range]{grid-column:1/3;width:100%;accent-color:var(--acc);margin:0}
@@ -35,49 +39,82 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor
 #msg{position:absolute;left:10px;bottom:10px;background:var(--panel);border:1px solid var(--line);padding:4px 10px;border-radius:4px;display:none}
 #hint{color:var(--mute);margin-top:12px;font-size:12px}
 #gl{pointer-events:none}
+#full{position:absolute;right:10px;bottom:10px;padding:6px;line-height:0;background:var(--panel)}
 @media (max-width:760px){main{flex-direction:column-reverse}aside{width:auto;height:42%;border-right:0;border-top:1px solid var(--line)}}
 </style>
 </head>
 <body>
 <header>
-<h1>Flowmap Painter</h1>
+<h1>FlowMap Painter Reloaded</h1>
 <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">&#8630;</button>
 <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">&#8631;</button>
 <button id="fit">Fit view</button>
-<label class="hs" for="pstr">Flow effect <input type="range" id="pstr" min="0" max="0.5" step="0.005" value="0.1"><output id="o_pstr">0.1</output></label>
+<label class="hs" for="pstr">Flow effect <input type="range" id="pstr" min="0" max="1" step="0.01" value="0.5"><output id="o_pstr">0.5</output></label>
 <span class="sp"></span>
 <button id="ltex">Load texture&hellip;</button>
 <button id="lflow">Load flowmap&hellip;</button>
-<button id="exp">Export PNG&hellip;</button>
+<button id="exp">Export Flow Map&hellip;</button>
 <input id="ftex" type="file" accept="image/*" hidden>
 <input id="fflow" type="file" accept="image/*" hidden>
 </header>
 <main>
 <aside id="side">
-<h2>Brush</h2>
+<details open><summary>Brush</summary>
 <div class="tools" id="tools"></div>
-<div class="tools" style="grid-template-columns:1fr 1fr;margin-top:4px"><button id="fe">Flood erase</button><button id="fs">Flood smooth</button></div>
 <label class="chk"><input type="checkbox" id="inv"> Invert (expand, vortex direction)</label>
-<div id="bs"></div>
-<h2>Map</h2>
+<div class="tools gap" id="cm" style="grid-template-columns:1fr 1fr"><button id="madd" class="on" title="Painting again keeps building up the flow">Additive</button><button id="mcap" title="Flow never gets stronger than the Strength value">Capped</button></div>
+<div class="tools gap" style="grid-template-columns:1fr 1fr"><button id="fe">Flood erase</button><button id="fs">Flood smooth</button></div>
+<div class="tools" style="grid-template-columns:1fr 1fr 52px;margin-top:4px"><button id="fi" title="Multiply every vector by the multiplier">Flood increase</button><button id="fd" title="Divide every vector by the multiplier">Flood decrease</button><input type="number" id="mult" value="2" min="0.1" max="10" step="0.1" aria-label="Flood multiplier" title="Multiplier"></div>
+<div id="bs" class="gap"></div>
+</details>
+<details open><summary>Map</summary>
 <div class="row"><span>Painting resolution</span><span></span>
 <select id="res" style="grid-column:1/3"><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></div>
 <div class="row"><span>Export resolution</span><span></span><select id="eres" style="grid-column:1/3"><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></div>
-<label class="chk"><input type="checkbox" id="flip"> Flip green on export</label>
-<h2>View</h2>
+<label class="chk"><input type="checkbox" id="flip" checked> Flip green on export (Unreal)</label>
+<label class="chk"><input type="checkbox" id="twrap"> Tileable painting (wrap edges)</label>
+</details>
+<details open><summary>View</summary>
 <label class="chk"><input type="checkbox" id="prev" checked> Live preview</label>
 <div id="vs"></div>
 <label class="chk"><input type="checkbox" id="arrows" checked> Show flow lines</label>
-<h2>Generate from image</h2>
+<div class="row"><span>Flow line density</span><span></span><select id="dens" style="grid-column:1/3"><option selected>32</option><option>64</option><option>128</option><option>256</option><option>512</option></select></div>
+</details>
+<details open><summary>Stylize</summary>
+<div id="ss"></div>
+<div style="color:var(--mute);font-size:12px">Shown in the live preview.</div>
+</details>
+<details><summary>Generate from image</summary>
 <select id="gmode" style="width:100%"><option value="stroke">Follow strokes and patterns</option><option value="down">Downhill (bright to dark)</option><option value="up">Uphill (dark to bright)</option></select>
 <div id="gs"></div>
 <label class="chk"><input type="checkbox" id="gcont"> Keep flow continuous</label>
 <button id="gen" style="width:100%">Generate from texture</button>
-<h2>Canvas</h2>
+</details>
+<details open><summary>Canvas</summary>
 <button id="clear">Clear flow map</button>
-<p id="hint">Wheel zooms. Middle or right mouse drag, or hold Space and drag, pans. Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo. [ ] or Ctrl+wheel change size; hold A and drag sideways for size, S for strength. E erases, R returns to the last brush, L toggles flow lines. Drop an image on the canvas to use it as the texture.</p>
+</details>
+<button id="reset" style="width:100%;margin-top:8px">Reset values to default</button>
+<details open style="margin-top:10px"><summary>Keyboard shortcuts</summary>
+<div class="keys">
+<kbd>Wheel, + or -</kbd><span>Zoom in and out</span>
+<kbd>0</kbd><span>Fit view</span>
+<kbd>1 to 9</kbd><span>Strength 0.1 to 0.9</span>
+<kbd>Space + drag, or middle/right drag</kbd><span>Pan</span>
+<kbd>[ and ], or Ctrl + wheel</kbd><span>Brush size</span>
+<kbd>Hold A + drag sideways</kbd><span>Brush size</span>
+<kbd>Hold S + drag sideways</kbd><span>Strength</span>
+<kbd>E</kbd><span>Erase</span>
+<kbd>R</kbd><span>Back to previous brush</span>
+<kbd>Hold Alt</kbd><span>Invert</span>
+<kbd>Shift + click, then Shift + click</kbd><span>Straight stroke (Esc cancels)</span>
+<kbd>L</kbd><span>Toggle flow lines</span>
+<kbd>Ctrl + Z</kbd><span>Undo</span>
+<kbd>Ctrl + Y, or Ctrl + Shift + Z</kbd><span>Redo</span>
+<kbd>Drop an image</kbd><span>Load it as the texture</span>
+</div>
+</details>
 </aside>
-<div id="wrap"><canvas id="gl"></canvas><canvas id="cv"></canvas><div id="msg"></div></div>
+<div id="wrap"><canvas id="gl"></canvas><canvas id="cv"></canvas><div id="msg"></div><button id="full" title="Full screen" aria-label="Full screen"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -88,10 +125,12 @@ const V={x:0,y:0,s:1};
 const mk=(box,list)=>list.forEach(([id,l,a,b,d,st])=>{const r=document.createElement('div');r.className='row';
  r.innerHTML=`<label for="${id}">${l}</label><output id="o_${id}">${d}</output><input type="range" id="${id}" min="${a}" max="${b}" step="${st}" value="${d}">`;
  $(box).appendChild(r);const i=r.querySelector('input'),o=r.querySelector('output');i.oninput=()=>{o.textContent=i.value;dirty()}});
-mk('bs',[['size','Size',1,150,24,1],['str','Strength (builds flow length)',0.01,1,0.3,0.01],['hard','Falloff hardness',0,0.99,0.3,0.01]]);
+mk('bs',[['size','Size',1,250,50,1],['str','Strength',0,1,0.25,0.01],['hard','Hardness',0,0.99,0.3,0.01]]);
+mk('ss',[['ab','Chromatic aberration',0,1,0,0.01]]);
 mk('gs',[['gdir','Direction hint (degrees)',0,360,0,1],['gsc','Pattern scale',1,40,8,1],['gamt','Mix with current map',0,1,1,0.01]]);
-mk('vs',[['tile','Texture tiling',1,8,1,1],['texop','Texture opacity',0,1,1,0.01],['flowop','Flow overlay opacity',0,1,0,0.01],['pspd','Preview speed',0.02,1,0.25,0.01],['dens','Flow line density',0.03,1,1,0.01],['line','Flow line size',0.2,3,1,0.05]]);
-const val=id=>+$(id).value;
+mk('vs',[['tile','Texture tiling',1,8,1,1],['texop','Texture opacity',0,1,1,0.01],['flowop','Flow map overlay',0,1,0,0.01],['pspd','Preview speed',0.02,1,0.25,0.01],['line','Flow line size',0.2,3,1,0.05]]);
+const sv=()=>+$('str').value*.16;
+const val=id=>id=='str'?sv():+$(id).value;
 const fv={};const bump=(id,d)=>{const i=$(id),st=+i.step;let v=fv[id];if(v==null||Math.abs(v-+i.value)>st)v=+i.value;v=Math.min(+i.max,Math.max(+i.min,v+d));fv[id]=v;i.value=v;$('o_'+id).textContent=i.value;dirty()};
 function setMode(m){if(m=='erase'&&mode!='erase')prev=mode;mode=m;[...$('tools').children].forEach(c=>c.classList.toggle('on',c.dataset.m==m))}
 function layout(){DW=ar>=1?N:N*ar;DH=ar>=1?N/ar:N;KX=DW/N;KY=DH/N}
@@ -116,12 +155,15 @@ function doRedo(){const e=redoS.pop();if(e){undoS.push(swap(e));upd()}}
 function upd(){$('undo').disabled=!undoS.length;$('redo').disabled=!redoS.length}
 $('undo').onclick=doUndo;$('redo').onclick=doRedo;
 
-function stamp(cx,cy,dx,dy,p){
- const R=val('size')*N/512,st=val('str')*p,hd=val('hard'),ef=1,inv=$('inv').checked?-1:1;
+const wrapOn=()=>$('twrap').checked;
+const wq=v=>wrapOn()?((v%N)+N)%N:clp(v,N);
+function stamp(cx,cy,dx,dy,p){if(!wrapOn()){stampOne(cx,cy,dx,dy,p);return}const R=val('size')*N/512;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const x=cx+i*DW,y=cy+j*DH;if(x+R<0||x-R>DW||y+R<0||y-R>DH)continue;stampOne(x,y,dx,dy,p)}}
+function stampOne(cx,cy,dx,dy,p){
+ const R=val('size')*N/512,st=val('str')*p,hd=val('hard'),ef=1,inv=invOn()?-1:1;
  const x0=Math.max(0,Math.floor((cx-R)/KX)),y0=Math.max(0,Math.floor((cy-R)/KY)),x1=Math.min(N,Math.ceil((cx+R)/KX)+1),y1=Math.min(N,Math.ceil((cy+R)/KY)+1);
  if(x1<=x0||y1<=y0)return;touch(x0,y0,x1-1,y1-1);
  let tmp,w0=x1-x0;
- if(mode=='smooth'){const kx=Math.max(1,(R*.2/KX)|0),ky=Math.max(1,(R*.2/KY)|0);tmp=new Float32Array(w0*(y1-y0)*2);const cl=v=>v<0?0:v>=N?N-1:v;
+ if(mode=='smooth'){const kx=Math.max(1,(R*.2/KX)|0),ky=Math.max(1,(R*.2/KY)|0);tmp=new Float32Array(w0*(y1-y0)*2);const cl=wrapOn()?v=>((v%N)+N)%N:v=>v<0?0:v>=N?N-1:v;
   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){let sx=0,sy=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const q=(cl(y+j*ky)*N+cl(x+i*kx))*2;sx+=F[q];sy+=F[q+1]}const t=((y-y0)*w0+x-x0)*2;tmp[t]=sx/9;tmp[t+1]=sy/9}}
  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
   const ox=(x+.5)*KX-cx,oy=(y+.5)*KY-cy,L=Math.hypot(ox,oy),d=L/R;if(d>=1)continue;
@@ -130,7 +172,7 @@ function stamp(cx,cy,dx,dy,p){
   else if(mode=='smooth'){const q=((y-y0)*w0+x-x0)*2;tx=tmp[q];ty=tmp[q+1]}
   else if(mode=='pinch'&&L>1e-3){tx=-ox/L*inv*ef;ty=-oy/L*inv*ef}
   else if(mode=='vortex'&&L>1e-3){tx=-oy/L*inv*ef;ty=ox/L*inv*ef}
-  if(mode=='paint'||mode=='pinch'||mode=='vortex'){let a=F[i]+tx*w,b=F[i+1]+ty*w;const m=Math.hypot(a,b);if(m>1){a/=m;b/=m}F[i]=a;F[i+1]=b}else{F[i]+=(tx-F[i])*w;F[i+1]+=(ty-F[i+1])*w}}
+  if(mode=='paint'||mode=='pinch'||mode=='vortex'){let a,b;if(capMode){const cw=w/.16;a=F[i]+tx*cw*.35;b=F[i+1]+ty*cw*.35;const m=Math.hypot(a,b),lim=Math.max(cw,Math.hypot(F[i],F[i+1]));if(m>lim){a*=lim/m;b*=lim/m}}else{a=F[i]+tx*w;b=F[i+1]+ty*w;const m=Math.hypot(a,b);if(m>1){a/=m;b/=m}}F[i]=a;F[i+1]=b}else{F[i]+=(tx-F[i])*w;F[i+1]+=(ty-F[i+1])*w}}
  refresh(x0,y0,x1,y1)}
 
 let down=false,pan=null,lx=0,ly=0,acc=0,sdx=0,sdy=0,hasDir=false,mx=-99,my=-99,space=false,kA=false,kS=false;
@@ -139,7 +181,7 @@ const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clien
 const prs=e=>e.pointerType=='pen'&&e.pressure>0?e.pressure:1;
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const [px,py]=pos(e);
  if(e.button==1||e.button==2||space){pan=[px,py,V.x,V.y];return}
- if(e.button!=0)return;down=true;cur=new Map();[lx,ly]=toImg(px,py);acc=0;hasDir=false;sdx=sdy=0;
+ if(e.button!=0)return;if(e.shiftKey){const [x,y]=toImg(px,py);if(!lineA)lineA=[x,y];else{lineStroke(lineA[0],lineA[1],x,y,prs(e));lineA=null}dirty();return}lineA=null;down=true;cur=new Map();[lx,ly]=toImg(px,py);acc=0;hasDir=false;sdx=sdy=0;
  if(mode!='paint')stamp(lx,ly,0,0,prs(e))};
 cv.onpointermove=e=>{const [px,py]=pos(e);if(mx>-50){if(kA)bump('size',(px-mx)*.4);if(kS)bump('str',(px-mx)*.003)}mx=px;my=py;
  if(pan){V.x=pan[2]+px-pan[0];V.y=pan[3]+py-pan[1]}
@@ -148,15 +190,24 @@ cv.onpointermove=e=>{const [px,py]=pos(e);if(mx>-50){if(kA)bump('size',(px-mx)*.
    const m=Math.hypot(sdx,sdy)||1,sp=Math.max(1,val('size')*N/512*.2),p=prs(e);let q=sp-acc;
    while(q<=L){stamp(lx+ux*q,ly+uy*q,sdx/m,sdy/m,p);q+=sp}acc=L-(q-sp);lx=x;ly=y}}
  dirty()};
+let lineA=null;
+function lineStroke(x0,y0,x1,y1,p){const dx=x1-x0,dy=y1-y0,L=Math.hypot(dx,dy),sp=Math.max(1,val('size')*N/512*.2);cur=new Map();
+ if(L>1e-6){const ux=dx/L,uy=dy/L;for(let q=0;q<=L;q+=sp)stamp(x0+ux*q,y0+uy*q,ux,uy,p);stamp(x1,y1,ux,uy,p)}else stamp(x0,y0,0,0,p);
+ if(cur.size){undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];upd()}cur=null}
 const end=()=>{pan=null;if(down){down=false;if(cur&&cur.size){undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];upd()}cur=null}};
 cv.onpointerup=end;cv.onpointercancel=end;cv.onpointerleave=()=>{mx=-99;dirty()};cv.oncontextmenu=e=>e.preventDefault();
 cv.onwheel=e=>{e.preventDefault();if(e.ctrlKey){bump('size',(e.deltaY<0?1:-1)*Math.max(1,val('size')*.08));return}const [px,py]=pos(e),[ix,iy]=toImg(px,py),s=Math.min(64,Math.max(.05,V.s*Math.exp(-e.deltaY*.0015)));V.s=s;V.x=px-ix*s;V.y=py-iy*s;dirty()};
 addEventListener('keydown',e=>{if(e.code=='Space'&&e.target.tagName!='BUTTON'&&e.target.tagName!='SELECT'){space=true;e.preventDefault()}
- if(e.target.tagName!='SELECT'&&!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k=='a')kA=true;else if(k=='s')kS=true;else if(k=='e'&&mode!='erase')setMode('erase');else if(k=='r'&&mode=='erase')setMode(prev);else if(k=='[')bump('size',-Math.max(1,val('size')*.1));else if(k==']')bump('size',Math.max(1,val('size')*.1));else if(k=='l'){$('arrows').checked=!$('arrows').checked;dirty()}}
+ if(e.target.tagName!='SELECT'&&!(e.target.tagName=='INPUT'&&e.target.type=='number')&&!e.ctrlKey&&!e.metaKey){const k=e.key.toLowerCase();if(k=='a')kA=true;else if(k=='s')kS=true;else if(k=='e'&&mode!='erase')setMode('erase');else if(k=='r'&&mode=='erase')setMode(prev);else if(k=='[')bump('size',-Math.max(1,val('size')*.1));else if(k==']')bump('size',Math.max(1,val('size')*.1));else if(k=='l'){$('arrows').checked=!$('arrows').checked;dirty()}else if(k=='+'||k=='='||k=='-'||k=='_')zoomBy(k=='+'||k=='='?1.25:.8);else if(k=='0')fit();else if(k.length==1&&k>='1'&&k<='9')setStr(+k/10);else if(k=='escape'){lineA=null;dirty()}}
  if(e.ctrlKey&&e.key.toLowerCase()=='z'){e.preventDefault();e.shiftKey?doRedo():doUndo()}
  if(e.ctrlKey&&e.key.toLowerCase()=='y'){e.preventDefault();doRedo()}});
 addEventListener('keyup',e=>{if(e.code=='Space')space=false;const k=e.key.toLowerCase();if(k=='a')kA=false;if(k=='s')kS=false});
-addEventListener('blur',()=>{kA=kS=space=false});
+let kAlt=false,invBase=false;const invOn=()=>$('inv').checked;
+const setAlt=on=>{if(on===kAlt)return;kAlt=on;const c=$('inv');if(on){invBase=c.checked;c.checked=!invBase}else c.checked=invBase;dirty()};
+addEventListener('keydown',e=>{if(e.key=='Alt'){e.preventDefault();setAlt(true)}});addEventListener('keyup',e=>{if(e.key=='Alt'){e.preventDefault();setAlt(false)}});
+addEventListener('blur',()=>{kA=kS=space=false;setAlt(false)});
+function zoomBy(f){const cx=cv.clientWidth/2,cy=cv.clientHeight/2,ix=(cx-V.x)/V.s,iy=(cy-V.y)/V.s,s=Math.min(64,Math.max(.05,V.s*f));V.s=s;V.x=cx-ix*s;V.y=cy-iy*s;dirty()}
+function setStr(v){const i=$('str');i.value=v;$('o_str').textContent=i.value;delete fv.str;dirty()}
 
 function fit(){const w=cv.clientWidth,h=cv.clientHeight;V.s=Math.min(w/DW,h/DH)*.94;V.x=(w-DW*V.s)/2;V.y=(h-DH*V.s)/2;dirty()}
 $('fit').onclick=fit;
@@ -168,7 +219,7 @@ function draw(){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;c
  if(tex&&!pv){const t=val('tile'),zx=DW/t,zy=DH/t;ctx.globalAlpha=val('texop');ctx.imageSmoothingEnabled=true;for(let j=0;j<t;j++)for(let i=0;i<t;i++)ctx.drawImage(tex,i*zx,j*zy,zx,zy)}
  ctx.globalAlpha=val('flowop');ctx.imageSmoothingEnabled=V.s<1;ctx.drawImage(fc,0,0,DW,DH);ctx.restore();renderGL(pv);
  ctx.strokeStyle='#555a63';ctx.lineWidth=1;ctx.strokeRect(V.x-.5,V.y-.5,DW*V.s+1,DH*V.s+1);
- if($('arrows').checked){const base=Math.max(1,Math.round(1/val('dens'))),step=Math.max(base,Math.ceil(7/(V.s*Math.min(KX,KY)))),cs=step*V.s*Math.min(KX,KY),ls=val('line');
+ if($('arrows').checked){const base=Math.max(1,Math.round(N/val('dens'))),step=Math.max(base,Math.ceil(7/(V.s*Math.min(KX,KY)))),cs=step*V.s*Math.min(KX,KY),ls=val('line');
   const ax0=Math.max(0,Math.floor(-V.x/V.s/KX/step)*step),ay0=Math.max(0,Math.floor(-V.y/V.s/KY/step)*step);
   ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=Math.max(.7,ls);ctx.lineCap='round';ctx.beginPath();
   for(let y=ay0;y<N&&V.y+y*KY*V.s<h;y+=step)for(let x=ax0;x<N&&V.x+x*KX*V.s<w;x+=step){
@@ -177,7 +228,8 @@ function draw(){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;c
    ctx.moveTo(cx-ux*L/2,cy-uy*L/2);ctx.lineTo(ex,ey);
    ctx.moveTo(ex-ux*hs+uy*hs*.6,ey-uy*hs-ux*hs*.6);ctx.lineTo(ex,ey);ctx.lineTo(ex-ux*hs-uy*hs*.6,ey-uy*hs+ux*hs*.6)}
   ctx.stroke()}
- if(mx>-50){const R=val('size')*N/512*V.s;ctx.lineWidth=1.5;ctx.strokeStyle='#5bb8c9';ctx.beginPath();ctx.arc(mx,my,R,0,7);ctx.stroke();
+ if(lineA){const ax=V.x+lineA[0]*V.s,ay=V.y+lineA[1]*V.s;ctx.setLineDash([6,4]);ctx.lineWidth=1.5;ctx.strokeStyle='#e8e8e8';ctx.beginPath();ctx.moveTo(ax,ay);if(mx>-50)ctx.lineTo(mx,my);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.arc(ax,ay,4,0,7);ctx.stroke()}
+ if(mx>-50){const R=val('size')*N/512*V.s;ctx.lineWidth=1.5;ctx.strokeStyle=invOn()?'#e6a04a':'#5bb8c9';ctx.beginPath();ctx.arc(mx,my,R,0,7);ctx.stroke();
   ctx.setLineDash([3,3]);ctx.strokeStyle='rgba(255,255,255,.6)';ctx.beginPath();ctx.arc(mx,my,R*val('hard'),0,7);ctx.stroke();ctx.setLineDash([])}}
 
 const clp=(v,m)=>v<0?0:v>=m?m-1:v;
@@ -214,12 +266,15 @@ function generate(){
  refresh(0,0,N,N);undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];cur=null;upd();say('Generated from texture. Refine with the brushes.')}
 $('gen').onclick=()=>{say('Generating…');setTimeout(generate,30)};
 $('pstr').oninput=()=>{$('o_pstr').textContent=$('pstr').value};
-function flood(kind){const st=val('str');cur=new Map();touch(0,0,N-1,N-1);
+function flood(kind){const st=+$('str').value;cur=new Map();touch(0,0,N-1,N-1);
  if(kind=='erase'){for(let i=0;i<F.length;i++)F[i]*=1-st}
  else{const R=val('size')*N/512,kx=Math.max(1,(R*.2/KX)|0),ky=Math.max(1,(R*.2/KY)|0),S=F.slice();
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){let sx=0,sy=0;for(let j=-1;j<=1;j++){const yy=clp(y+j*ky,N);for(let i=-1;i<=1;i++){const q=(yy*N+clp(x+i*kx,N))*2;sx+=S[q];sy+=S[q+1]}}const t=(y*N+x)*2;F[t]+=(sx/9-F[t])*st;F[t+1]+=(sy/9-F[t+1])*st}}
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){let sx=0,sy=0;for(let j=-1;j<=1;j++){const yy=wq(y+j*ky);for(let i=-1;i<=1;i++){const q=(yy*N+wq(x+i*kx))*2;sx+=S[q];sy+=S[q+1]}}const t=(y*N+x)*2;F[t]+=(sx/9-F[t])*st;F[t+1]+=(sy/9-F[t+1])*st}}
  refresh(0,0,N,N);undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];cur=null;upd()}
 $('fe').onclick=()=>flood('erase');$('fs').onclick=()=>flood('smooth');
+function floodMul(f){cur=new Map();touch(0,0,N-1,N-1);for(let i=0;i<F.length;i+=2){let x=F[i]*f,y=F[i+1]*f;const m=Math.max(Math.abs(x),Math.abs(y));if(m>1){x/=m;y/=m}F[i]=x;F[i+1]=y}
+ refresh(0,0,N,N);undoS.push(cur);if(undoS.length>50)undoS.shift();redoS=[];cur=null;upd()}
+const mulv=()=>Math.max(.01,+$('mult').value||1);$('fi').onclick=()=>floodMul(mulv());$('fd').onclick=()=>floodMul(1/mulv());
 function loadImg(file,cb){const im=new Image();im.onload=()=>{cb(im);URL.revokeObjectURL(im.src)};im.onerror=()=>say('Could not read that image.');im.src=URL.createObjectURL(file)}
 $('ltex').onclick=()=>$('ftex').click();$('lflow').onclick=()=>$('fflow').click();
 const setTex=f=>f&&loadImg(f,im=>{tex=im;ar=im.width/im.height;baseName=f.name.replace(/\.[^.]+$/,'');layout();upTex();fit();say('Texture loaded: '+im.width+'\u00d7'+im.height)});
@@ -252,10 +307,11 @@ if(gl){const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compi
 uniform vec4 uR;uniform vec2 uS;out vec2 vU;
 void main(){vec2 p=vec2(float(gl_VertexID&1),float((gl_VertexID>>1)&1));vU=p;vec2 q=uR.xy+p*uR.zw;gl_Position=vec4(q.x/uS.x*2.-1.,1.-q.y/uS.y*2.,0.,1.);}`));
  gl.attachShader(gp,sh(gl.FRAGMENT_SHADER,`#version 300 es
-precision highp float;in vec2 vU;out vec4 o;uniform sampler2D uT,uF;uniform float uP,uK,uTile,uO;uniform vec2 uA;
+precision highp float;in vec2 vU;out vec4 o;uniform sampler2D uT,uF;uniform float uP,uK,uTile,uO,uAb;uniform vec2 uA;
+vec3 sm(vec2 p){vec2 ce=vec2(.5*uTile),c=p-ce;return vec3(texture(uT,c*(1.+uAb)+ce).r,texture(uT,p).g,texture(uT,c*(1.-uAb)+ce).b);}
 void main(){vec2 f=(texture(uF,vU).rg*255.-127.5)/127.5;vec2 u=vU*uTile,d=f*uK*uTile/uA;float a=fract(uP),b=fract(uP+.5);
-vec3 c0=texture(uT,u-d*a).rgb,c1=texture(uT,u-d*b).rgb;o=vec4(mix(c0,c1,abs(2.*a-1.))*uO,1.);}`));
- gl.linkProgram(gp);['uR','uS','uT','uF','uP','uK','uTile','uO','uA'].forEach(n=>gU[n]=gl.getUniformLocation(gp,n));
+vec3 c0=sm(u-d*a),c1=sm(u-d*b);o=vec4(mix(c0,c1,abs(2.*a-1.))*uO,1.);}`));
+ gl.linkProgram(gp);['uR','uS','uT','uF','uP','uK','uTile','uO','uA','uAb'].forEach(n=>gU[n]=gl.getUniformLocation(gp,n));
  const mkT=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);return t};
  gl.activeTexture(gl.TEXTURE0);gT=mkT();gl.activeTexture(gl.TEXTURE1);gF=mkT();gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);upTex()}
 function upTex(){if(!gl)return;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,gT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,tex||defTex)}
@@ -264,8 +320,17 @@ function renderGL(pv){if(!gl)return;gl.viewport(0,0,gc.width,gc.height);gl.clear
  if(fullUp){['UNPACK_ROW_LENGTH','UNPACK_SKIP_PIXELS','UNPACK_SKIP_ROWS'].forEach(p=>gl.pixelStorei(gl[p],0));gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,gl.UNSIGNED_BYTE,img.data);fullUp=0;gx0=gy0=1e9;gx1=gy1=-1}
  else if(gx1>0){gl.pixelStorei(gl.UNPACK_ROW_LENGTH,N);gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,gx0);gl.pixelStorei(gl.UNPACK_SKIP_ROWS,gy0);gl.texSubImage2D(gl.TEXTURE_2D,0,gx0,gy0,gx1-gx0,gy1-gy0,gl.RGBA,gl.UNSIGNED_BYTE,img.data);['UNPACK_ROW_LENGTH','UNPACK_SKIP_PIXELS','UNPACK_SKIP_ROWS'].forEach(p=>gl.pixelStorei(gl[p],0));gx0=gy0=1e9;gx1=gy1=-1}
  gl.useProgram(gp);gl.uniform1i(gU.uT,0);gl.uniform1i(gU.uF,1);gl.uniform4f(gU.uR,V.x,V.y,DW*V.s,DH*V.s);gl.uniform2f(gU.uS,cv.clientWidth,cv.clientHeight);
- gl.uniform1f(gU.uP,performance.now()/1000*val('pspd'));gl.uniform1f(gU.uK,val('pstr'));gl.uniform1f(gU.uTile,val('tile'));gl.uniform1f(gU.uO,val('texop'));gl.uniform2f(gU.uA,KX,KY);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+ gl.uniform1f(gU.uP,performance.now()/1000*val('pspd'));gl.uniform1f(gU.uK,val('pstr')*.2);gl.uniform1f(gU.uTile,val('tile'));gl.uniform1f(gU.uO,val('texop'));gl.uniform2f(gU.uA,KX,KY);gl.uniform1f(gU.uAb,val('ab')*.016);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
 if(!gl)$('prev').checked=false;
+let capMode=false;
+const setCap=c=>{capMode=c;$('madd').classList.toggle('on',!c);$('mcap').classList.toggle('on',c)};
+$('madd').onclick=()=>setCap(false);$('mcap').onclick=()=>setCap(true);
+$('dens').onchange=dirty;$('arrows').onchange=dirty;$('prev').onchange=dirty;
+const fsb=$('full'),P_IN='M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4',P_OUT='M6 2v4H2M10 2v4h4M14 10h-4v4M2 10h4v4';
+if(!document.fullscreenEnabled)fsb.style.display='none';
+fsb.onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('wrap').requestFullscreen().catch(()=>say('Full screen is blocked here.'))};
+document.addEventListener('fullscreenchange',()=>{const on=!!document.fullscreenElement;fsb.querySelector('path').setAttribute('d',on?P_OUT:P_IN);fsb.title=on?'Exit full screen':'Full screen';setTimeout(()=>{size();fit()},60)});
+$('reset').onclick=()=>{document.querySelectorAll('aside input,aside select,.hs input').forEach(e=>{if(e.id=='res')return;if(e.type=='checkbox')e.checked=e.defaultChecked;else if(e.tagName=='SELECT'){const si=[...e.options].findIndex(o=>o.defaultSelected);e.selectedIndex=si<0?0:si}else{e.value=e.defaultValue;if($('o_'+e.id))$('o_'+e.id).textContent=e.value}});setMode('paint');setCap(false);Object.keys(fv).forEach(k=>delete fv[k]);dirty();say('Values reset to default')};
 alloc(1024,false);size();fit();
 (function loop(){if($('prev').checked&&gl)draw();requestAnimationFrame(loop)})();
 </script>
